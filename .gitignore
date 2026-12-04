@@ -1,8 +1,38 @@
+# Secrets: never commit. Only the blank template is shared.
 .env
+.env.*
+!.env.example
+
+# Local databases: trades, cached market data, live candles (may hold Upstox data)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Market data files you import or export (CSV candles, instrument lists). Tests make their own data.
+*.csv
+*.json.gz
+*.proto
+
+# Screenshots taken while working may show real prices. README images live in docs/screenshots (demo data only).
+screenshots/
+
+# Build output, tools and caches
 .venv/
 __pycache__/
 .pytest_cache/
 node_modules/
-*.db
 frontend/dist/
+.run/
 .DS_Store
+
+# Private working notes
+CLAUDE.md
+GUIDE.md
+UI_PROMPT.md
+BUILD_PROMPT.md
+BUILD2_PROMPT.md
+PROGRESS.md
+REVIEW.md

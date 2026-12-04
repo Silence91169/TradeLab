@@ -174,7 +174,8 @@ def test_api_end_to_end():
     assert c.post(f"/api/paper/{tid}/close").status_code == 200
     csv = "ts,open,high,low,close,volume\n2026-12-01 09:15,1,2,0.5,1.5,100"
     assert c.post("/api/import", json={"symbol": "X", "interval": "5m", "text": csv}).json()["rows"] == 1
-    assert c.post("/api/import", json={"symbol": "X", "interval": "5m", "text": "a,b\n1,2"}).status_code == 502
+    r = c.post("/api/import", json={"symbol": "X", "interval": "5m", "text": "a,b\n1,2"})
+    assert r.status_code == 400 and r.json()["detail"].startswith("Bad CSV")  # user error, not a data-source failure
     assert c.post("/api/strategies", json={"name": "mine"}).status_code == 200
     assert c.get("/api/strategies").json()[0]["name"] == "mine"
     assert c.post("/api/backtest", json={"strategy": "nope"}).status_code == 400

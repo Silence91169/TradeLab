@@ -7,6 +7,7 @@ Rules that keep results honest:
 * slippage and charges are applied to every trade
 """
 import itertools
+import math
 from datetime import time
 
 import numpy as np
@@ -20,14 +21,48 @@ DEFAULTS = {"capital": 100000.0, "risk_pct": 1.0, "leverage": 1.0, "stop_pct": 0
             "last_entry": "15:00", "square_off": "15:15"}
 
 
+MAXIMUMS = {"capital": 1e10, "leverage": 5, "target_pct": 1000, "slippage_bps": 1000}
+NAMES = {"capital": "Capital", "risk_pct": "Risk per trade %", "leverage": "Leverage",
+         "stop_pct": "Stop loss %", "target_pct": "Target %", "slippage_bps": "Slippage"}
+
+
+def number(value, name: str) -> float:
+    """A finite number, or a ValueError that tells the user what to type."""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a number")
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number") from None
+    if not math.isfinite(out):
+        raise ValueError(f"{name} must be a normal number")
+    return out
+
+
 def settings(overrides: dict | None) -> dict:
+    if overrides is not None and not isinstance(overrides, dict):
+        raise ValueError("settings must be an object")
     s = {**DEFAULTS, **{k: v for k, v in (overrides or {}).items() if k in DEFAULTS and v is not None}}
+    for k, name in NAMES.items():
+        s[k] = number(s[k], name)
     if s["product"] not in ("intraday", "delivery"):
         raise ValueError("product must be intraday or delivery")
+    if not isinstance(s["allow_short"], bool):
+        raise ValueError("allow_short must be true or false")
+    for k in ("last_entry", "square_off"):
+        try:
+            time.fromisoformat(s[k])
+        except (TypeError, ValueError):
+            raise ValueError(f"{k} must be a time like 15:00") from None
     if s["capital"] <= 0 or s["stop_pct"] <= 0 or s["risk_pct"] <= 0 or s["leverage"] <= 0:
-        raise ValueError("capital, risk, stop and leverage must be positive")
+        raise ValueError("Capital, risk per trade, stop loss and leverage must be more than 0")
     if s["target_pct"] < 0 or s["slippage_bps"] < 0:
-        raise ValueError("target and slippage cannot be negative")
+        raise ValueError("Target and slippage cannot be negative")
+    if s["stop_pct"] >= 100 or s["risk_pct"] > 100:
+        raise ValueError("Stop loss % must be below 100 and risk per trade % at most 100")
+    for k, top in MAXIMUMS.items():
+        if s[k] > top:
+            raise ValueError(f"{NAMES[k]} must be {top:,.0f} or less")
     if s["product"] == "delivery":
         s["allow_short"], s["leverage"] = False, 1.0
     return s
@@ -40,22 +75,33 @@ def position_size(equity: float, price: float, s: dict) -> int:
     return max(0, int(min(by_risk, by_cash)))
 
 
-def run(df: pd.DataFrame, strategy: str, params=None, custom=None, overrides=None) -> dict:
+def run(df: pd.DataFrame, strategy: str, params=None, custom=None, overrides=None, filters=None) -> dict:
     s = settings(overrides)
     if len(df) < 30:
-        raise ValueError("Need at least 30 candles to backtest")
-    le, lx, se, sx = strategies.signals(df, strategy, params, custom)
+        raise ValueError(f"Only {len(df)} candles in this period, but a test needs at least 30. "
+                         "Choose more days or a smaller candle size.")
+    sigs = strategies.signals(df, strategy, params, custom, filters)
+    return simulate(df, sigs, s)
+
+
+def simulate(df: pd.DataFrame, sigs, s: dict) -> dict:
+    """Trade the four signal arrays on these candles. `s` must come from settings().
+
+    Signals may be computed once on a longer history and sliced: they never use later candles.
+    """
+    le, lx, se, sx = sigs
     intraday = s["product"] == "intraday"
     daily = df.ts.diff().median() >= pd.Timedelta(hours=20)
     use_clock = intraday and not daily
     if intraday and daily:
-        raise ValueError("Daily candles need product = delivery")
+        raise ValueError("Daily candles need the Delivery product, because intraday trades close the same day")
     last_entry, square_off = (time.fromisoformat(s[k]) for k in ("last_entry", "square_off"))
     slip = s["slippage_bps"] / 10000
     o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
     ts = list(df.ts)
     days = [t.date() for t in ts]
     equity, pos, trades, curve = float(s["capital"]), None, [], []
+    too_small = 0  # entries skipped because not even 1 share fits the risk / cash limits
 
     def close_at(i, price, reason):
         nonlocal equity, pos
@@ -82,6 +128,7 @@ def run(df: pd.DataFrame, strategy: str, params=None, custom=None, overrides=Non
             if pos is None and want and can_enter:
                 fill = o[i] * (1 + want * slip)
                 qty = position_size(equity, fill, s)
+                too_small += not qty
                 if qty:
                     pos = {"dir": want, "qty": qty, "entry": fill, "time": ts[i].isoformat(),
                            "stop": fill * (1 - want * s["stop_pct"] / 100),
@@ -103,7 +150,9 @@ def run(df: pd.DataFrame, strategy: str, params=None, custom=None, overrides=Non
         mtm = (c[i] - pos["entry"]) * pos["dir"] * pos["qty"] if pos else 0.0
         curve.append(equity + mtm)
 
-    return {"metrics": metrics(trades, curve, days, s, c[0], c[-1]), "trades": trades,
+    m = metrics(trades, curve, days, s, c[0], c[-1])
+    m["entries_too_small"] = too_small
+    return {"metrics": m, "trades": trades,
             "equity": [{"ts": t.isoformat(), "value": round(v, 2)} for t, v in zip(ts, curve)],
             "settings": s}
 
@@ -133,9 +182,17 @@ def metrics(trades, curve, days, s, first_close, last_close) -> dict:
     }
 
 
-def optimize(df, strategy: str, grid: dict, overrides=None) -> dict:
+def optimize(df, strategy: str, grid: dict, overrides=None, filters=None) -> dict:
     """Pick parameters on the first 70% of data, then show how they did on the unseen 30%."""
+    if strategy not in strategies.REGISTRY:
+        raise ValueError("The parameter test works only with the built-in strategies, not custom rules")
     names = list(grid)
+    allowed = strategies.REGISTRY[strategy][2]
+    for n in names:
+        if n not in allowed:
+            raise ValueError(f"'{n}' is not a setting of this strategy. Use: {', '.join(allowed)}")
+        if not grid[n]:
+            raise ValueError(f"Give at least one value for {n}")
     combos = list(itertools.product(*(grid[n] for n in names)))
     if not names or len(combos) > 100:
         raise ValueError("Give a grid with 1 to 100 combinations")
@@ -144,13 +201,21 @@ def optimize(df, strategy: str, grid: dict, overrides=None) -> dict:
         raise ValueError("Need at least 10 trading days to optimise")
     cut = days[int(len(days) * 0.7)]
     train, test = df[df.ts.dt.date < cut].reset_index(drop=True), df[df.ts.dt.date >= cut].reset_index(drop=True)
-    rows = []
+    rows, skipped = [], 0
+    defaults = strategies.REGISTRY[strategy][2]
     for combo in combos:
         params = dict(zip(names, combo))
-        a = run(train, strategy, params, overrides=overrides)["metrics"]
-        b = run(test, strategy, params, overrides=overrides)["metrics"]
+        try:
+            strategies.check(strategy, {**defaults, **{k: type(defaults[k])(v) for k, v in params.items()}})
+        except ValueError:
+            skipped += 1  # e.g. fast average longer than slow
+            continue
+        a = run(train, strategy, params, overrides=overrides, filters=filters)["metrics"]
+        b = run(test, strategy, params, overrides=overrides, filters=filters)["metrics"]
         rows.append({"params": params, "train_return": a["return_pct"], "train_trades": a["trades"],
                      "test_return": b["return_pct"], "test_trades": b["trades"],
                      "test_drawdown": b["max_drawdown_pct"]})
+    if not rows:
+        raise ValueError("None of these combinations make sense (for example fast must be below slow)")
     rows.sort(key=lambda r: r["train_return"], reverse=True)
-    return {"rows": rows[:20], "train_days": int(len(days) * 0.7), "test_days": len(days) - int(len(days) * 0.7)}
+    return {"rows": rows[:20], "skipped": skipped, "train_days": int(len(days) * 0.7), "test_days": len(days) - int(len(days) * 0.7)}

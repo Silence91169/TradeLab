@@ -10,6 +10,12 @@ done
 [ -f .env ] || cp .env.example .env
 [ -d .venv ] || "$PY" -m venv .venv
 .venv/bin/pip install -q -r backend/requirements.txt
-[ -f frontend/dist/index.html ] || (cd frontend && npm install && npm run build)
+# Build the dashboard when it is missing or older than its source (for example after a git pull).
+if [ ! -f frontend/dist/index.html ] || [ -n "$(find frontend/src frontend/index.html frontend/package.json -newer frontend/dist/index.html 2>/dev/null | head -1)" ]; then
+  command -v npm >/dev/null || { echo "Install Node.js 22.12 or newer (https://nodejs.org), then run this again"; exit 1; }
+  node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit((a===20&&b>=19)||(a===22&&b>=12)||a>22?0:1)' \
+    || { echo "Node.js $(node --version) is too old to build the dashboard: install 22.12 or newer (https://nodejs.org)"; exit 1; }
+  (cd frontend && npm install && npm run build)
+fi
 cd backend
 exec ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000

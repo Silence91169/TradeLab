@@ -4,26 +4,35 @@ import pandas as pd
 from . import backtest, market, strategies
 
 
+def _session_close(day) -> pd.Timedelta:
+    """When that day's session ends (15:30 normally; a special session such as Muhurat has its own hours)."""
+    hours = market.session(day) or (market.OPEN, market.CLOSE)
+    return pd.Timedelta(hours=hours[1].hour, minutes=hours[1].minute)
+
+
 def closed_only(df: pd.DataFrame, interval: str, now=None) -> pd.DataFrame:
-    """Drop the candle that is still forming."""
+    """Drop the candle that is still forming. A candle is finished when its end (cut short at the session's
+    close) has passed. The session close comes from the exchange calendar, so special sessions work too."""
     now = now or market.now()
+    if df.empty:
+        return df.reset_index(drop=True)
+    day = df.ts.dt.normalize()
+    close = day + day.dt.date.map(_session_close)
     if interval == "1d":
-        done = (df.ts.dt.date < now.date()) | (now.time() >= market.CLOSE)
+        done = close <= now
     else:
         end = df.ts + pd.Timedelta(minutes=market.INTERVALS[interval])
-        # the last bar of a session is cut short at 15:30
-        close = df.ts.dt.normalize() + pd.Timedelta(hours=15, minutes=30)
         done = end.where(end < close, close) <= now
     return df[done].reset_index(drop=True)
 
 
-def evaluate(df, interval, strategy, params=None, custom=None, overrides=None, now=None) -> dict:
+def evaluate(df, interval, strategy, params=None, custom=None, overrides=None, now=None, filters=None) -> dict:
     now = now or market.now()
     s = backtest.settings(overrides)
     df = closed_only(df, interval, now)
     if len(df) < 30:
         return {"action": "NO DATA", "reason": "Fewer than 30 completed candles"}
-    le, lx, se, sx = strategies.signals(df, strategy, params, custom)
+    le, lx, se, sx = strategies.signals(df, strategy, params, custom, filters)
     last = df.iloc[-1]
     price = float(last.close)
     age = (now - last.ts).total_seconds() / 60 - market.INTERVALS[interval]

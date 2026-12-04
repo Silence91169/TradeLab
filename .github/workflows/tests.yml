@@ -1,0 +1,41 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # demo data only: this workflow needs no secrets and never talks to Upstox or Telegram
+      DATA_PROVIDER: demo
+      TELEGRAM_ALERTS: "off"
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.venv/ms-playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Python packages
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r backend/requirements-dev.txt
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Build the dashboard
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Backend and browser tests
+        working-directory: backend
+        run: ../.venv/bin/python -m pytest tests tests_e2e -q

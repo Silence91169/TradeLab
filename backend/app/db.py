@@ -13,6 +13,18 @@ CREATE TABLE IF NOT EXISTS trades(
   entry REAL, stop REAL, target REAL, entry_ts TEXT, exit REAL, exit_ts TEXT,
   charges REAL, pnl REAL, source TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS strategies(name TEXT PRIMARY KEY, body TEXT);
+CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS candle_cache(url TEXT PRIMARY KEY, body TEXT, saved TEXT);
+CREATE TABLE IF NOT EXISTS fw_runners(preset TEXT, symbol TEXT, started TEXT, active INTEGER, state TEXT,
+  PRIMARY KEY(preset, symbol));
+CREATE TABLE IF NOT EXISTS fw_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, preset TEXT, symbol TEXT, side TEXT,
+  qty INTEGER, entry_time TEXT, entry REAL, exit_time TEXT, exit REAL, charges REAL, pnl REAL, reason TEXT);
+CREATE TABLE IF NOT EXISTS fw_equity(preset TEXT, ts TEXT, value REAL, PRIMARY KEY(preset, ts));
+CREATE TABLE IF NOT EXISTS fw_gaps(start TEXT, end TEXT, words TEXT, PRIMARY KEY(start));
+CREATE TABLE IF NOT EXISTS fw_seen(symbol TEXT, ts TEXT, seen TEXT, PRIMARY KEY(symbol, ts));
+CREATE TABLE IF NOT EXISTS live_minutes(
+  symbol TEXT, ts TEXT, open REAL, high REAL, low REAL, close REAL, volume REAL, source TEXT,
+  PRIMARY KEY(symbol, ts));
 """
 
 
@@ -42,3 +54,14 @@ def list_strategies() -> list[dict]:
 def delete_strategy(name: str) -> None:
     with connect() as con:
         con.execute("DELETE FROM strategies WHERE name=?", (name,))
+
+
+def get_value(key: str, default=None):
+    with connect() as con:
+        row = con.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+    return json.loads(row["value"]) if row else default
+
+
+def set_value(key: str, value) -> None:
+    with connect() as con:
+        con.execute("INSERT OR REPLACE INTO kv VALUES(?,?)", (key, json.dumps(value)))
