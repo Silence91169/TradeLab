@@ -5,11 +5,13 @@ from playwright.sync_api import expect
 
 # Build 2 menu: four groups (Home, Research, Practise, Help); each group has its own tabs.
 GROUP = {"Home": "Home", "Pick a stock": "Research", "Pick a strategy": "Research", "Test it": "Research",
-         "Find a strategy": "Research", "Compare": "Research", "Live scoreboard": "Practise",
+         "Find a strategy": "Research", "Compare": "Research", "Add your strategy": "Research", "Live scoreboard": "Practise",
+         "Sample scoreboard": "Practise",
          "Practise": "Practise", "Practise trades": "Practise", "Watch signals": "Practise",
-         "Learn": "Help", "Data": "Help"}
-TABS = ["Home", "Pick a stock", "Pick a strategy", "Test it", "Find a strategy", "Compare", "Live scoreboard",
-        "Practise trades", "Watch signals", "Learn", "Data"]
+         "Learn": "Help", "Connect live data": "Help", "Get live data": "Help", "Data": "Help"}
+TABS = ["Home", "Pick a stock", "Pick a strategy", "Test it", "Find a strategy", "Compare", "Add your strategy", "Live scoreboard",
+        "Practise trades", "Watch signals", "Learn", "Connect live data", "Data"]
+ALIAS = {"Practise": "Practise trades"}   # older tests use the short name
 OFFLINE_RE = re.compile(r"Can.t reach the TradeLab server")
 
 
@@ -29,14 +31,14 @@ def tab(page, name):
     if group.get_attribute("aria-current") != "page" or name == "Home":
         group.click()
     if name != "Home":
-        page.get_by_role("tab", name=name).click()
+        page.get_by_role("tab", name=ALIAS.get(name, name), exact=True).click()
 
 
 def selected(page, name):
     if name == "Home":
         return expect(page.get_by_role("navigation", name="Main menu").get_by_role("button", name="Home")) \
             .to_have_attribute("aria-current", "page")
-    return expect(page.get_by_role("tab", name=name)).to_have_attribute("aria-selected", "true")
+    return expect(page.get_by_role("tab", name=ALIAS.get(name, name), exact=True)).to_have_attribute("aria-selected", "true")
 
 
 def no_overflow(app):
@@ -237,7 +239,7 @@ def test_keyboard_moves_between_tabs(app):
     expect(page.get_by_role("tab", name="Pick a strategy")).to_be_focused()
     expect(page.get_by_role("tab", name="Pick a strategy")).to_have_attribute("aria-selected", "true")
     page.keyboard.press("End")
-    expect(page.get_by_role("tab", name="Compare")).to_be_focused()
+    expect(page.get_by_role("tab", name="Add your strategy")).to_be_focused()   # the last tab of Research
     page.keyboard.press("ArrowRight")
     expect(page.get_by_role("tab", name="Pick a stock")).to_be_focused()
     # the main menu is plain buttons, reachable with Tab and Enter

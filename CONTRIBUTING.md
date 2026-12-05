@@ -31,3 +31,12 @@ Frontend development with live reload: `cd frontend && npm run dev` (the API mus
 ## Where things live
 See the table in the README. To add a data source, write a class with `candles()`, `quotes()` and `search()` in
 `backend/app/providers.py`. To add a strategy idea, add it to `backend/app/library.py` as data plus a small function.
+
+## Suggest a strategy without code
+Open TradeLab, go to **Research → Add your strategy**, build it from rules and press **Suggest it to the project**.
+It opens the *Strategy idea* issue form on GitHub, already filled in; you check it and press Submit.
+
+## Public demo
+Anything that saves must be refused on the public demo (`PUBLIC_DEMO=1`). A new route that writes is refused by
+default; only routes listed in `backend/app/public.py` (`ALLOWED`) are open, and `tests/test_public.py` fails if
+that list changes without the test changing too.

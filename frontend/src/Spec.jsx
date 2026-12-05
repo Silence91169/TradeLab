@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
-import { Field, NumberField, Notice } from './ui.jsx';
+import { Field, NumberField, Notice, RunItYourself } from './ui.jsx';
 import { fieldError, filterError, paramError, problems, SETTING_RULES } from './validate.js';
 import { CANDLES, TERMS } from './words.js';
 import Library from './Library.jsx';
 
-const GROUPS = [['long_entry', 'Buy when'], ['long_exit', 'Sell (exit a buy) when'],
+export const GROUPS = [['long_entry', 'Buy when'], ['long_exit', 'Sell (exit a buy) when'],
   ['short_entry', 'Sell short when'], ['short_exit', 'Buy back (exit a short) when']];
-const OPERAND_WORDS = { close: 'Price (close)', open: 'Open price', high: 'High price', low: 'Low price',
+export const OPERAND_WORDS = { close: 'Price (close)', open: 'Open price', high: 'High price', low: 'Low price',
   volume: 'Volume', vwap: 'Day’s average price (VWAP)', ema: 'Average (EMA)', sma: 'Simple average (SMA)',
   rsi: 'RSI', atr: 'Average move (ATR)', value: 'A number' };
-const OP_WORDS = { '>': 'is above', '<': 'is below', crosses_above: 'crosses above', crosses_below: 'crosses below' };
+export const OP_WORDS = { '>': 'is above', '<': 'is below', crosses_above: 'crosses above', crosses_below: 'crosses below' };
 const newRule = () => ({ left: { type: 'ema', period: 9 }, op: 'crosses_above', right: { type: 'ema', period: 21 } });
 
 function Operand({ value, onChange, operands, label }) {
@@ -29,7 +29,7 @@ function Operand({ value, onChange, operands, label }) {
   );
 }
 
-function RuleBuilder({ meta, spec, set }) {
+export function RuleBuilder({ meta, spec, set }) {
   const rules = (key) => spec.custom?.[key] || [];
   const setRules = (key, list) => set({ custom: { ...spec.custom, [key]: list } });
   return (
@@ -52,12 +52,12 @@ function RuleBuilder({ meta, spec, set }) {
                     {meta.operators.map((o) => <option key={o} value={o}>{OP_WORDS[o] || o}</option>)}
                   </select>
                   <Operand label={`${n}, right`} value={r.right} operands={meta.operands} onChange={(right) => update({ right })} />
-                  <button className="icon" aria-label={`Remove ${n}`} title="Remove"
+                  <button type="button" className="icon" aria-label={`Remove ${n}`} title="Remove"
                     onClick={() => setRules(key, rules(key).filter((_, j) => j !== i))}>✕</button>
                 </div>
               );
             })}
-            <button className="small" onClick={() => setRules(key, [...rules(key), newRule()])}>+ Add condition</button>
+            <button type="button" className="small" onClick={() => setRules(key, [...rules(key), newRule()])}>+ Add condition</button>
           </fieldset>
         );
       })}
@@ -147,7 +147,7 @@ function Filters({ meta, spec, set }) {
   );
 }
 
-export default function StrategyStep({ meta, spec, setSpec, go }) {
+export default function StrategyStep({ meta, spec, setSpec, go, status }) {
   const [advanced, setAdvanced] = useState(spec.strategy === 'custom');
   const set = (patch) => setSpec((s) => ({ ...s, ...patch }));
   const setting = (k) => (v) => setSpec((s) => ({ ...s, settings: { ...s.settings, [k]: v } }));
@@ -247,7 +247,13 @@ export default function StrategyStep({ meta, spec, setSpec, go }) {
           {spec.strategy === 'custom' && <RuleBuilder meta={meta} spec={spec} set={set} />}
         </fieldset>
 
-        <Saved spec={spec} setSpec={setSpec} />
+        {status?.public_demo ? (
+          <fieldset className="group">
+            <legend>Saved setups</legend>
+            <RunItYourself go={go}>Saving setups on the server is switched off here.
+              {' '}To keep your own rules in this browser, use <button className="link" onClick={() => go('mine')}>Add your strategy</button>.</RunItYourself>
+          </fieldset>
+        ) : <Saved spec={spec} setSpec={setSpec} />}
       </details>
 
       {issues.length > 0 && (

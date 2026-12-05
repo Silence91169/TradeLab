@@ -33,7 +33,7 @@ from . import db, market
 
 log = logging.getLogger("tradelab")
 
-AUTHORIZE = "https://api.upstox.com/v3/feed/market-data-feed/authorize"
+AUTHORIZE = "https://api.upstox.com/v3/feed/market-data-feed/authorize"  # see UpstoxProvider.feed_url
 SILENT_AFTER = 30      # seconds without any tick while the market is open
 STALE_AFTER = 60       # a price older than this is never called live
 BACKOFF = (1, 2, 4, 8, 16, 32, 60)

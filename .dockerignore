@@ -1,0 +1,40 @@
+# Only what the image needs goes in; everything else stays out (an allowlist).
+*
+!Dockerfile
+!backend/requirements.txt
+!backend/app/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.js
+!frontend/src/
+
+# Never, even if it ends up inside an allowed folder:
+# secrets and tokens
+**/.env
+**/.env.*
+**/.tradelab
+**/*token*
+**/*.pem
+**/*.key
+# databases and market data
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/*.csv
+**/*.json.gz
+# private notes
+**/CLAUDE.md
+**/GUIDE.md
+**/UI_PROMPT.md
+**/BUILD_PROMPT.md
+**/BUILD2_PROMPT.md
+**/PROGRESS.md
+**/REVIEW.md
+# build output and caches
+**/__pycache__
+**/node_modules
+**/dist
+**/.venv
+**/.run

@@ -1,7 +1,13 @@
 export const OFFLINE = "Can't reach the TradeLab server. Check that it is running (bash start.sh), then try again.";
 
+// Requests are numbered: an answer to a request sent BEFORE the latest failure says nothing about now,
+// so it must not switch the header back to "online".
+let sent = 0;
+let failed = 0;
+
 /** Call the backend. Every failure becomes an Error with a sentence a person can act on. */
 export async function api(path, body, method) {
+  const mine = ++sent;
   let res;
   try {
     res = await fetch('/api' + path, {
@@ -10,12 +16,13 @@ export async function api(path, body, method) {
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
+    failed = Math.max(failed, mine);
     window.dispatchEvent(new Event('tradelab:offline'));
     const e = new Error(OFFLINE);
     e.offline = true;
     throw e;
   }
-  window.dispatchEvent(new Event('tradelab:online'));
+  if (mine > failed) window.dispatchEvent(new Event('tradelab:online'));
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const d = data?.detail;

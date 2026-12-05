@@ -18,4 +18,4 @@ if [ ! -f frontend/dist/index.html ] || [ -n "$(find frontend/src frontend/index
   (cd frontend && npm install && npm run build)
 fi
 cd backend
-exec ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+exec ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port "${TRADELAB_PORT:-8000}"

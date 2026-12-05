@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, money, price, signedMoney, time } from './api.js';
-import { Empty, Field, Loading, Notice, NumberField, Stat, PriceSource } from './ui.jsx';
+import { Empty, Field, Loading, Notice, NumberField, RunItYourself, Stat, PriceSource } from './ui.jsx';
 import { problems } from './validate.js';
 import { ruleSays, TERMS } from './words.js';
 import { strategyName } from './Backtest.jsx';
@@ -20,7 +20,8 @@ export function RuleSays({ row }) {
   );
 }
 
-export default function PractiseStep({ meta, spec, symbol, go }) {
+export default function PractiseStep({ meta, spec, symbol, go, status }) {
+  const pub = !!status?.public_demo; // the public demo keeps no trades
   const [book, setBook] = useState(null);
   const [bookError, setBookError] = useState('');
   const [rule, setRule] = useState(null);
@@ -40,7 +41,7 @@ export default function PractiseStep({ meta, spec, symbol, go }) {
     api('/scan', { ...spec, symbols: [symbol] }).then((rows) => setRule(rows[0])).catch((e) => setRuleError(e.message));
   }, [symbol, JSON.stringify(spec)]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { loadBook(); const t = setInterval(loadBook, 15000); return () => clearInterval(t); }, [loadBook]);
+  useEffect(() => { if (pub) return undefined; loadBook(); const t = setInterval(loadBook, 15000); return () => clearInterval(t); }, [loadBook, pub]);
   useEffect(() => { loadRule(); }, [loadRule]);
 
   const set = (k) => (v) => { setForm((f) => ({ ...f, [k]: v })); setMsg(null); };
@@ -121,7 +122,7 @@ export default function PractiseStep({ meta, spec, symbol, go }) {
             {rule.reason && <p className="hint">{rule.reason}</p>}
             {rule.stale && <p className="hint">{TERMS.stale} Signals only count while the market is open (9:15 am to 3:30 pm).</p>}
             {rule.candle && <p className="hint">Based on the candle that started {time(rule.candle)}.</p>}
-            {canFollow && (
+            {canFollow && !pub && (
               <button className="primary" disabled={busy} onClick={() => open({ symbol, side: rule.action === 'BUY' ? 'LONG' : 'SHORT', qty: rule.qty,
                 stop: rule.stop, target: rule.target, product: spec.settings.product, source: strategyName(meta, spec).slice(0, 60) },
               `Followed your rule: pretend ${rule.action === 'BUY' ? 'buy' : 'short'} of ${rule.qty} ${symbol}`)}>
@@ -133,8 +134,12 @@ export default function PractiseStep({ meta, spec, symbol, go }) {
       </div>
 
       <SizeCalc spec={spec} now={now} side={form.side}
-        onUse={(qty, stop, side) => { setForm((f) => ({ ...f, qty, stop, side })); setMsg(null); }} />
+        onUse={pub ? null : (qty, stop, side) => { setForm((f) => ({ ...f, qty, stop, side })); setMsg(null); }} />
 
+      {pub ? (
+        <RunItYourself go={go}>Pretend trades, your journal and your safety limits are kept on your own computer.
+          Here you can still check what your rule says and size a trade.</RunItYourself>
+      ) : <>
       <form className="panel-card" onSubmit={submit} noValidate>
         <h3>Or make your own pretend trade in {symbol}</h3>
         <fieldset className="side-pick">
@@ -218,6 +223,7 @@ export default function PractiseStep({ meta, spec, symbol, go }) {
           <RulesPanel book={book} onSaved={loadBook} />
         </>
       )}
+      </>}
     </section>
   );
 }

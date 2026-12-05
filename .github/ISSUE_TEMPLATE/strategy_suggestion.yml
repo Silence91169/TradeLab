@@ -1,0 +1,52 @@
+name: Strategy idea
+description: Suggest a strategy made with TradeLab's rule builder (rules only, no code).
+title: "Strategy idea: "
+labels: ["strategy idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a strategy. TradeLab's "Add your strategy" page fills this form in for you.
+        Rules and settings only: please do not paste code, and do not include tokens, passwords or account details.
+        A suggestion is not advice, and a good test result does not mean it will make money.
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      placeholder: e.g. Morning trend
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What is the idea?
+      description: One or two sentences on why it might work and when.
+  - type: textarea
+    id: rules
+    attributes:
+      label: Rules
+      description: The rules in plain words, and the rule builder's JSON (TradeLab adds both).
+    validations:
+      required: true
+  - type: input
+    id: stop
+    attributes:
+      label: Stop loss
+      placeholder: e.g. 1%
+  - type: input
+    id: target
+    attributes:
+      label: Target
+      placeholder: e.g. 2% or none
+  - type: textarea
+    id: results
+    attributes:
+      label: Test result (optional)
+      description: What TradeLab showed, including the stock, the days and whether the prices were demo (made-up) or real.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: This is rules and settings only, with no code, tokens or personal details.
+          required: true

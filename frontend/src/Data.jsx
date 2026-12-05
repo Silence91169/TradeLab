@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, time } from './api.js';
-import { clock, Field, FeedChip, Loading, Notice } from './ui.jsx';
+import { clock, Field, FeedChip, Loading, Notice, RunItYourself } from './ui.jsx';
 import { CANDLE_ADJ, CANDLES } from './words.js';
 
 const SOURCES = {
@@ -10,7 +10,7 @@ const SOURCES = {
 };
 const MAX = 20_000_000;
 
-export default function Data({ symbol, spec, provider, status }) {
+export default function Data({ symbol, spec, provider, status, go }) {
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   async function upload(e) {
@@ -37,7 +37,9 @@ export default function Data({ symbol, spec, provider, status }) {
       </header>
       <div className="panel-card">
         <p>Now using: <b>{SOURCES[provider] || provider || 'unknown (server offline)'}</b></p>
-        <p className="hint">To switch, set DATA_PROVIDER in the .env file and restart TradeLab (see README).</p>
+        {status?.public_demo
+          ? <p className="hint">This public demo only has made-up prices. <button className="link" onClick={() => go('getlive')}>How to get live data</button></p>
+          : <p className="hint">To use real NSE prices, <button className="link" onClick={() => go('connect')}>connect live data</button> with your Upstox token.</p>}
       </div>
       <FeedPanel marketOpen={status?.market_open} />
       <DataCheck symbol={symbol} interval={spec.interval} />
@@ -46,9 +48,11 @@ export default function Data({ symbol, spec, provider, status }) {
         <p>For <b>{symbol}</b> with <b>{CANDLE_ADJ[spec.interval]}</b> candles. The file needs these columns:</p>
         <pre className="code">ts,open,high,low,close,volume{'\n'}2026-12-01 09:15,100,101,99.5,100.5,12000</pre>
         <p className="hint">Times without a time zone are read as India time. Imported data is used only when DATA_PROVIDER=csv.</p>
-        <Field label="Choose a CSV file">
-          {(a) => <input {...a} type="file" accept=".csv,text/csv" onChange={upload} disabled={busy} />}
-        </Field>
+        {status?.public_demo ? <RunItYourself go={go}>Importing files is switched off on the public demo.</RunItYourself> : (
+          <Field label="Choose a CSV file">
+            {(a) => <input {...a} type="file" accept=".csv,text/csv" onChange={upload} disabled={busy} />}
+          </Field>
+        )}
         {busy && <Loading>Importing…</Loading>}
         {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       </div>

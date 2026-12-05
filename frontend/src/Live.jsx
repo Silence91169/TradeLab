@@ -124,7 +124,7 @@ function TelegramStatus({ status }) {
     .catch((e) => setMsg({ kind: 'error', text: e.message }));
   return (
     <div className="row">
-      <span className="hint">{status.telegram
+      <span className="hint">{status.public_demo ? 'Telegram alerts: available when you run TradeLab yourself.' : status.telegram
         ? '✓ Telegram alerts are on: new BUY / SELL SHORT signals and practice stop or target hits are sent to your chat.'
         : 'Telegram alerts are off. To turn them on, see “Telegram alerts” in the README.'}</span>
       {status.telegram && <button className="small" onClick={test}>Send a test message</button>}

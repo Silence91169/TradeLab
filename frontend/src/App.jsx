@@ -14,6 +14,8 @@ import FinderStep from './Finder.jsx';
 import CompareStep from './Compare.jsx';
 import { useJob } from './jobs.jsx';
 import Learn from './Learn.jsx';
+import { ConnectLive, GetLive } from './Connect.jsx';
+import MyStrategy from './MyStrategy.jsx';
 
 // Four places in the menu; each has a few pages. The numbered steps are the guided path.
 export const GROUPS = [
@@ -24,6 +26,7 @@ export const GROUPS = [
     { id: 'test', step: 3, label: 'Test it' },
     { id: 'finder', label: 'Find a strategy' },
     { id: 'compare', label: 'Compare' },
+    { id: 'mine', label: 'Add your strategy' },
   ] },
   { id: 'practise', label: 'Practise', icon: '▶', tabs: [
     { id: 'scoreboard', label: 'Live scoreboard' },
@@ -32,10 +35,17 @@ export const GROUPS = [
   ] },
   { id: 'help', label: 'Help', icon: '?', tabs: [
     { id: 'learn', label: 'Learn' },
+    { id: 'connect', label: 'Connect live data' },
     { id: 'data', label: 'Data' },
   ] },
 ];
-const groupOf = (tab) => GROUPS.find((g) => g.tabs.some((t) => t.id === tab)) || GROUPS[0];
+// The public demo website never takes a token: it explains how to run TradeLab at home instead.
+// Its scoreboard is a ready-made sample, so the tab says so.
+const PUBLIC_GROUPS = GROUPS.map((g) => ({ ...g, tabs: g.tabs.map((t) => (
+  t.id === 'connect' ? { id: 'getlive', label: 'Get live data' }
+    : t.id === 'scoreboard' ? { ...t, label: 'Sample scoreboard' } : t)) }));
+const groupsFor = (status) => (status?.public_demo ? PUBLIC_GROUPS : GROUPS);
+const groupOf = (tab, groups = GROUPS) => groups.find((g) => g.tabs.some((t) => t.id === tab)) || groups[0];
 
 const SAVED = 'tradelab.choices.v1';
 
@@ -106,17 +116,17 @@ export default function App() {
     return () => { window.removeEventListener('tradelab:offline', off); window.removeEventListener('tradelab:online', on); };
   }, []);
 
+  const poll = useCallback(() => {
+    api('/status').then((s) => { setStatus(s); setOffline(false); })
+      .catch((e) => { if (e.offline) setOffline(true); });
+    api('/feed').then(setFeed).catch(() => setFeed(null));
+  }, []);
   useEffect(() => {
     start();
-    const poll = () => {
-      api('/status').then((s) => { setStatus(s); setOffline(false); })
-        .catch((e) => { if (e.offline) setOffline(true); });
-      api('/feed').then(setFeed).catch(() => setFeed(null));
-    };
     poll();
     const t = setInterval(poll, 10000);
     return () => clearInterval(t);
-  }, [start]);
+  }, [start, poll]);
 
   useEffect(() => {
     if (!spec) return;
@@ -143,7 +153,11 @@ export default function App() {
     settings: s.interval === '1d' ? { ...old.settings, product: 'delivery', allow_short: false } : old.settings }));
   const addToCompare = (s) => setCompare((c) => (c.length >= 4 || c.some((x) => x.key === s.preset) ? c
     : [...c, { key: s.preset, name: s.name, strategy: s.idea, params: s.params, filters: s.filters }]));
-  const group = groupOf(tab);
+  const groups = groupsFor(status);
+  // a page that does not exist in this mode (e.g. Connect on the public demo) falls back to its partner
+  const shown = status?.public_demo && tab === 'connect' ? 'getlive' : !status?.public_demo && tab === 'getlive' ? 'connect' : tab;
+  const group = groupOf(shown, groups);
+  const liveTab = status?.public_demo ? 'getlive' : 'connect';
   return (
     <>
       <a className="skip" href="#panel">Skip to content</a>
@@ -153,7 +167,7 @@ export default function App() {
           <span className="tagline">Test trading rules with pretend money</span>
         </div>
         <nav className="groups" aria-label="Main menu">
-          {GROUPS.map((g) => (
+          {groups.map((g) => (
             <button key={g.id} className="group-btn" aria-current={g.id === group.id ? 'page' : undefined}
               onClick={() => go(g.tabs[0].id)}>
               <span className="gi" aria-hidden="true">{g.icon}</span>{g.label}
@@ -178,6 +192,11 @@ export default function App() {
           {status?.provider === 'csv'
             ? <><b>CSV DATA:</b> imported history, not live prices.</>
             : <><b>DEMO DATA:</b> these prices are made up. Do not trade on anything shown here.</>}
+          {shown !== liveTab && (
+            <button className="link-btn" onClick={() => go(liveTab)}>
+              {status.public_demo ? 'How to get live data →' : 'Connect live data →'}
+            </button>
+          )}
         </div>
       )}
       {offline && (
@@ -185,9 +204,9 @@ export default function App() {
           <span aria-hidden="true">⚠ </span>Can’t reach the TradeLab server. Check that it is running (bash start.sh). TradeLab will reconnect by itself.
         </div>
       )}
-      {group.tabs.length > 1 && <Tabs tabs={group.tabs} value={tab} onChange={go} label={group.label} />}
+      {group.tabs.length > 1 && <Tabs tabs={group.tabs} value={shown} onChange={go} label={group.label} />}
       <main id="panel" role={group.tabs.length > 1 ? 'tabpanel' : undefined}
-        aria-labelledby={group.tabs.length > 1 ? `tab-${tab}` : undefined} tabIndex={-1}>
+        aria-labelledby={group.tabs.length > 1 ? `tab-${shown}` : undefined} tabIndex={-1}>
         {tab === 'home' && <Home {...shared} feed={feed} watchlist={watchlist} />}
         {tab === 'scoreboard' && <Scoreboard {...shared} watchlist={watchlist} />}
         {tab === 'stock' && <StockStep {...shared} />}
@@ -197,9 +216,12 @@ export default function App() {
         {tab === 'finder' && <FinderStep {...shared} finder={finder} usePreset={usePreset} addToCompare={addToCompare} compare={compare} />}
         {tab === 'compare' && <CompareStep {...shared} compare={compare} setCompare={setCompare} across={across}
           watchlist={watchlist} setWatchlist={setWatchlist} />}
+        {tab === 'mine' && <MyStrategy {...shared} />}
         {tab === 'learn' && <Learn go={go} />}
         {tab === 'signals' && <Signals {...shared} watchlist={watchlist} setWatchlist={setWatchlist} />}
         {tab === 'data' && <Data {...shared} provider={status?.provider} />}
+        {shown === 'connect' && <ConnectLive onChanged={poll} />}
+        {shown === 'getlive' && <GetLive />}
       </main>
       <footer>
         Signals are the mechanical output of rules you choose, not investment advice. Past results do not predict

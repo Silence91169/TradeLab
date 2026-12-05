@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, money, pct, signedMoney, time } from './api.js';
-import { Empty, Field, Loading, Notice } from './ui.jsx';
+import { Empty, Field, Loading, Notice, RunItYourself } from './ui.jsx';
 import { CANDLE_ADJ, CANDLES, TERMS } from './words.js';
 
 const INTERVALS = ['1m', '5m', '15m'];
 const SHOWN = 20;
 
 /** The live scoreboard: presets trade pretend money on live candles from the moment they start. */
-export default function Scoreboard({ meta, spec, status, watchlist }) {
+export default function Scoreboard({ meta, spec, status, watchlist, go }) {
+  const pub = !!status?.public_demo; // the public demo shows a ready-made sample instead
   const [view, setView] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
@@ -25,15 +26,25 @@ export default function Scoreboard({ meta, spec, status, watchlist }) {
   return (
     <section className="step">
       <header className="step-head">
-        <h2>Live scoreboard</h2>
-        <p className="lead">
+        <h2>{pub ? 'Sample scoreboard' : 'Live scoreboard'}</h2>
+        {pub ? (
+          <p className="lead">
+            At home, the live scoreboard lets every strategy trade <b>pretend money</b> on live prices from the moment you
+            start it. This is a sample of it: each strategy traded candle by candle on made-up prices, with a stop loss,
+            target, the 3:15 pm close, slippage and charges.
+          </p>
+        ) : <p className="lead">
           Each strategy trades <b>pretend money</b> on live prices from the moment you start it: it buys at the next
           candle’s open after its rule says so, with your stop loss, target, the 3:15 pm close, slippage and charges.
           Nothing from before the start is counted, and nothing is ever really traded.
-        </p>
+        </p>}
       </header>
       {error && <Notice kind="error">{error}</Notice>}
-      {(!view.running || editing)
+      {view.sample && (
+        <Notice kind="warn" title="Not live.">{view.sample.words} Stocks: {view.sample.stocks.join(', ')}.</Notice>
+      )}
+      {pub && <RunItYourself go={go}>Starting your own live scoreboard, changing it and resetting it are switched off here.</RunItYourself>}
+      {pub ? (view.running && <Board view={view} reload={load} sample />) : (!view.running || editing)
         ? <Setup meta={meta} spec={spec} status={status} watchlist={watchlist} current={view.running ? view.settings : null}
           onDone={(v) => { setView(v); setEditing(false); }} onCancel={view.running ? () => setEditing(false) : null} />
         : <Board view={view} reload={load} onEdit={() => setEditing(true)} />}
@@ -154,7 +165,7 @@ function Setup({ meta, spec, status, watchlist, current, onDone, onCancel }) {
   );
 }
 
-function Board({ view, reload, onEdit }) {
+function Board({ view, reload, onEdit, sample = false }) {
   const [all, setAll] = useState(false);
   const [daily, setDaily] = useState(null);
   const [confirm, setConfirm] = useState(false);
@@ -171,8 +182,8 @@ function Board({ view, reload, onEdit }) {
   return (
     <div className="results">
       <p className="summary">
-        Following <b>{s.symbols.join(', ')}</b> on {CANDLE_ADJ[s.interval]} candles since {time(s.started)}.
-        {view.last_step ? ` Last checked ${time(view.last_step)}.` : ' Waiting for the first finished candle.'}
+        {sample ? 'This sample followed' : 'Following'} <b>{s.symbols.join(', ')}</b> on {CANDLE_ADJ[s.interval]} candles {sample ? 'from' : 'since'} {time(s.started)}.
+        {view.last_step ? ` Last ${sample ? 'candle' : 'checked'} ${time(view.last_step)}.` : ' Waiting for the first finished candle.'}
       </p>
       <Notice kind="info" title="How to read this.">
         A strategy needs at least {view.min_days} market days and {view.min_trades} trades before its result means much;
@@ -240,8 +251,8 @@ function Board({ view, reload, onEdit }) {
       <div className="row">
         <button onClick={showDaily}>Show the daily summary</button>
         <a className="button-link" href="/api/scoreboard/daily.csv" download>Download the daily summary (CSV)</a>
-        <button onClick={onEdit}>Change stocks or strategies</button>
-        {!confirm ? <button onClick={() => setConfirm(true)}>Reset…</button> : (
+        {!sample && <button onClick={onEdit}>Change stocks or strategies</button>}
+        {sample ? null : !confirm ? <button onClick={() => setConfirm(true)}>Reset…</button> : (
           <span className="row">
             <span>Delete every scoreboard trade and start again?</span>
             <button onClick={reset}>Yes, reset</button><button onClick={() => setConfirm(false)}>No</button>

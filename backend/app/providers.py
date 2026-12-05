@@ -2,6 +2,7 @@
 import gzip
 import io
 import json
+import os
 import logging
 import threading
 import time as _time
@@ -172,7 +173,20 @@ class RateLimiter:
 # OAuth access token, which TradeLab does not use.)
 TOKEN_HELP = ("Upstox did not accept your token. It may be mistyped, replaced by a newer Analytics Token "
               "(only one works per account), or more than 1 year old. In Upstox Developer Apps -> Analytics, "
-              "generate a token, put it in .env as UPSTOX_ANALYTICS_TOKEN and restart TradeLab.")
+              "generate a token, then paste it in TradeLab under Help -> Connect live data (or put it in .env as "
+              "UPSTOX_ANALYTICS_TOKEN and restart TradeLab).")
+
+
+def upstox_url(env_name: str, default: str) -> str:
+    """Tests may point TradeLab at a fake Upstox server, but only one on this computer: a token is never sent
+    anywhere except Upstox or localhost."""
+    from urllib.parse import urlparse
+    value = os.environ.get(env_name, "").rstrip("/")
+    return value if value and urlparse(value).hostname in ("127.0.0.1", "localhost") else default
+
+
+UPSTOX_API = upstox_url("UPSTOX_API_URL", "https://api.upstox.com")
+UPSTOX_ASSETS = upstox_url("UPSTOX_ASSETS_URL", "https://assets.upstox.com")
 
 
 class UpstoxProvider:
@@ -187,9 +201,11 @@ class UpstoxProvider:
     The docs do not say whether candles are adjusted for splits and bonuses, so quality.check() warns on jumps.
     """
     name, real = "upstox", True
-    BASE = "https://api.upstox.com/v3"
-    HOLIDAYS = "https://api.upstox.com/v2/market/holidays"
-    INSTRUMENTS = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
+    BASE = f"{UPSTOX_API}/v3"
+    HOLIDAYS = f"{UPSTOX_API}/v2/market/holidays"
+    INSTRUMENTS = f"{UPSTOX_ASSETS}/market-quote/instruments/exchange/NSE.json.gz"
+    CHECK_KEY = "NSE_INDEX|Nifty 50"    # one cheap Market Quote call proves the token works
+    CLIENT: httpx.Client | None = None  # tests put a fake Upstox here
     UNITS = {"1m": ("minutes", 1), "5m": ("minutes", 5), "15m": ("minutes", 15), "30m": ("minutes", 30),
              "1d": ("days", 1)}
     RETRY = (429, 500, 502, 503, 504)
@@ -199,7 +215,7 @@ class UpstoxProvider:
         if not token:
             raise DataError("UPSTOX_ANALYTICS_TOKEN is empty. Add it to .env (see README).")
         self._token = token
-        self.http = client or httpx.Client(timeout=20)
+        self.http = client or self.CLIENT or httpx.Client(timeout=20)
         self.headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
         self.limiter = limiter or RateLimiter(sleep=sleep)
         self.sleep, self.tries = sleep, tries
@@ -378,7 +394,7 @@ class UpstoxProvider:
     def feed_url(self) -> str:
         """A one-time wss:// address for the Market Data Feed V3 (GET .../feed/market-data-feed/authorize)."""
         from . import feed
-        url = self._get(feed.AUTHORIZE).get("authorized_redirect_uri")
+        url = self._get(feed.AUTHORIZE.replace("https://api.upstox.com", UPSTOX_API)).get("authorized_redirect_uri")
         if not url or not str(url).startswith("wss://"):
             raise DataError("Upstox did not give a live feed address.")
         return url
@@ -408,6 +424,15 @@ class UpstoxProvider:
                                "as_of": fetched.isoformat(), "time_kind": "fetched",
                                "live": market.is_open(fetched)}
         return out
+
+    def check_token(self) -> float:
+        """Ask Upstox for one price (the Nifty 50 index). Raises DataError with a plain message if the token is
+        refused or Upstox cannot be reached; returns the price on success."""
+        data = self._get(f"{self.BASE}/market-quote/ltp", params={"instrument_key": self.CHECK_KEY})
+        try:
+            return float(next(iter(data.values()))["last_price"])
+        except (StopIteration, KeyError, TypeError, ValueError, AttributeError):
+            raise DataError("Upstox answered, but not with a price TradeLab could read. Try again in a minute.") from None
 
     def holidays(self) -> market.Calendar:
         return market.parse_upstox_holidays(self._get(self.HOLIDAYS), market.now().isoformat())

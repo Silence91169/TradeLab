@@ -139,3 +139,13 @@ export function FeedChip({ feed, marketOpen }) {
     </span>
   );
 }
+
+/** Public demo: a feature that saves something is switched off. Says why and how to get it. */
+export function RunItYourself({ children, go }) {
+  return (
+    <Notice kind="info" title="Available when you run it yourself."
+      action={go ? <button onClick={() => go('getlive')}>How to run TradeLab yourself</button> : null}>
+      {children} This public demo is shared by everyone, so it does not save anything.
+    </Notice>
+  );
+}

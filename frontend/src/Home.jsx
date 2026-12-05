@@ -33,7 +33,10 @@ export default function Home({ meta, spec, status, feed, watchlist, go, setSymbo
 
   const open = status?.market_open;
   const signals = (scan || []).filter((r) => r.action && !['WAIT', 'NO DATA'].includes(r.action));
-  const next = !board ? null : !board.running
+  const next = !board ? null : board.sample
+    ? { why: 'Test a strategy on past (made-up) prices, or let the Strategy Finder try them all on one stock.',
+      label: 'Test a strategy', to: 'stock' }
+    : !board.running
     ? { why: 'Follow up to 10 stocks live: every strategy trades pretend money from now on, and the scoreboard shows how each one does after charges.',
       label: 'Start the live scoreboard', to: 'scoreboard' }
     : open
@@ -126,9 +129,10 @@ export default function Home({ meta, spec, status, feed, watchlist, go, setSymbo
 
         <div className="panel-card half">
           <div className="card-head">
-            <h3>Live scoreboard</h3>
+            <h3>{board?.sample ? 'Sample scoreboard' : 'Live scoreboard'}</h3>
             {board?.running && <button className="link" onClick={() => go('scoreboard')}>See all {board.total}</button>}
           </div>
+          {board?.sample && <p className="hint"><span aria-hidden="true">⚠ </span>Made in advance on made-up prices. Not live.</p>}
           {!board && <Loading>Loading the scoreboard…</Loading>}
           {board && !board.running && <Empty title="Not started yet.">Start it to see which strategies do well from today on, with pretend money.</Empty>}
           {board?.running && (

@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# the token saved from "Connect live data" (a file only you can read)
+.tradelab/
 
 # Local databases: trades, cached market data, live candles (may hold Upstox data)
 *.db

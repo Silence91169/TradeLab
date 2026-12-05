@@ -344,3 +344,26 @@ a.button-link:hover { border-color: var(--muted); }
   .rank-table td.num .hint { display: block; }
 }
 .dash .market-state { align-self: start; }
+
+/* Connect live data / Get live data */
+.banner .link-btn { margin-left: var(--s2); background: none; border: 0; padding: 0; color: inherit; font: inherit;
+  font-weight: 700; text-decoration: underline; cursor: pointer; min-height: 0; }
+.banner .link-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+button.danger { background: var(--bad-bg); border-color: var(--bad-line); color: var(--text); font-weight: 600; }
+.connect .state-line { font-size: 1.05rem; margin: 0 0 var(--s3); }
+.connect .token-form { display: grid; gap: var(--s3); max-width: 560px; }
+.connect .token-form button { justify-self: start; }
+.steps { margin: 0 0 var(--s3); padding-left: 1.4em; display: grid; gap: var(--s2); }
+.get-live ul { padding-left: 1.2em; display: grid; gap: var(--s2); margin: 0; }
+.code-copy { display: grid; gap: var(--s2); }
+.code-copy pre { margin: 0; padding: var(--s3); background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--r1); overflow-x: auto; font-size: .9rem; line-height: 1.6; }
+.copy { display: inline-flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.connect .panel-card, .get-live .panel-card { margin-bottom: var(--s4); }
+.connect .panel-card > button { justify-self: start; }
+.connect a, .get-live a { color: var(--link); text-underline-offset: 3px; }
+
+/* Add your strategy */
+.mine-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s3); }
+.mine-list .row { flex-wrap: wrap; }
+.my-strategy textarea { width: 100%; font: inherit; }

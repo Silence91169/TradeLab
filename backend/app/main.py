@@ -12,8 +12,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import (backtest, config, db, feed, finder, forward, indicators, jobs, library, market, notify, paper, providers,
-               quality, signals, strategies)
+from . import (backtest, config, credentials, db, feed, finder, forward, indicators, jobs, library, market, notify, paper,
+               providers, public, quality, sample, signals, strategies)
+
+credentials.apply()   # a token saved from "Connect live data" wins over .env; the public demo never reads one
 
 
 def live_symbols() -> list[str]:
@@ -47,8 +49,107 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="TradeLab", lifespan=lifespan)
-# Local app with no login: only answer requests addressed to this machine.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+
+LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}   # "testclient" is the in-process test client
+PUBLIC_NO_TOKEN = ("The public demo never accepts a token. To use live data, run TradeLab on your own computer: "
+                   "see Help -> Get live data.")
+JWT = re.compile(rb"eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{5,}\.")
+
+
+def _refuse(why: str, code: int = 403) -> JSONResponse:
+    return JSONResponse({"detail": why}, status_code=code)
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    """No login, so: other websites may not change anything here (Origin and Sec-Fetch-Site checks), only this
+    computer may hand over a token, and the public demo refuses anything that carries a token."""
+    path = request.url.path
+    unsafe = request.method not in ("GET", "HEAD", "OPTIONS")
+    if unsafe and path.startswith("/api/"):
+        origin = request.headers.get("origin")
+        host = request.headers.get("host", "")
+        if origin and origin not in (f"http://{host}", f"https://{host}"):
+            return _refuse("Blocked: this request came from another website.")
+        if request.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
+            return _refuse("Blocked: this request came from another website.")
+    if config.PUBLIC_DEMO:
+        if unsafe:
+            # Before anything reads the body. The server enforces Content-Length, so checking it bounds the
+            # body; browsers always send it.
+            raw = request.headers.get("content-length")
+            if raw is None and request.headers.get("transfer-encoding"):
+                return _refuse("Send the request with a Content-Length.", 411)
+            if not (raw or "0").isdigit() or int(raw or 0) > public.MAX_BODY:
+                return _refuse(f"That request is too big for the public demo (over {public.MAX_BODY // 1000} kB).", 413)
+        has_token = path.startswith("/api/connection") and request.method != "GET"
+        has_token = has_token or "authorization" in request.headers
+        has_token = has_token or any("token" in k.lower() for k in request.query_params)
+        if not has_token and unsafe:
+            body = await request.body()
+            has_token = bool(JWT.search(body)) or bool(re.search(rb'"[^"]*token[^"]*"\s*:', body, re.I))
+        if has_token:
+            return _refuse(PUBLIC_NO_TOKEN)
+        return await public_rules(request, call_next, path, unsafe)
+    elif path.startswith("/api/connection") and unsafe:
+        client = request.client.host if request.client else ""
+        if client not in LOOPBACK:
+            return _refuse("A token can only be given to TradeLab from this computer.")
+        if request.method == "POST" and not request.headers.get("content-type", "").startswith("application/json"):
+            return _refuse("Send the token as JSON from the TradeLab page.", 415)
+    return await call_next(request)
+
+
+def _busy(words: str, wait: int, code: int = 429) -> JSONResponse:
+    return JSONResponse({"detail": words}, status_code=code, headers={"Retry-After": str(wait)})
+
+
+async def public_rules(request: Request, call_next, path: str, unsafe: bool):
+    """The public demo: nothing shared is written, nothing is big, nobody hogs it. See public.py."""
+    if path in public.HIDDEN:
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    if unsafe and not public.allowed(request.method, path):
+        return _refuse(public.RUN_IT_YOURSELF)
+    visitor, new = public.visitor_of(request)
+    request.state.visitor = visitor
+    heavy = bool(public.HEAVY.match(path))
+    if path.startswith("/api/"):
+        ip = public.client_ip(request)
+        wait = public.limits.hit("all|" + ip, public.RATE) or (heavy and public.limits.hit("heavy|" + ip, public.HEAVY_RATE))
+        if wait:
+            return _busy(f"Too many requests from you in a minute. Wait {wait} seconds and try again.", wait)
+    if heavy and public.busy["now"] >= public.MAX_BUSY:
+        return _busy("The public demo is busy with other visitors' tests. Try again in a few seconds.", 5, 503)
+    if heavy:
+        public.busy["now"] += 1
+    try:
+        response = await call_next(request)
+    finally:
+        if heavy:
+            public.busy["now"] -= 1
+    if new:
+        response.set_cookie(public.COOKIE, visitor, httponly=True, samesite="strict", path="/",
+                            secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https")
+    return response
+
+
+# Local app with no login: only answer requests addressed to this machine (stops DNS-rebinding attacks).
+# Added after guard(), so it runs first.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"] +
+                   (config.PUBLIC_HOSTS if config.PUBLIC_DEMO else []))
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Outermost, so every public answer has them, refusals included. The local app is unchanged."""
+    response = await call_next(request)
+    if config.PUBLIC_DEMO:
+        https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        for k, v in public.headers(https).items():
+            response.headers.setdefault(k, v)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.exception_handler(providers.DataError)
@@ -84,6 +185,8 @@ def bad_fields(_: Request, e: RequestValidationError):
 @app.exception_handler(Exception)
 def unexpected(_: Request, e: Exception):
     logging.getLogger("tradelab").exception("Unexpected error")
+    if config.PUBLIC_DEMO:
+        return JSONResponse({"detail": public.INTERNAL}, status_code=500)
     return JSONResponse({"detail": "Something went wrong on the server. Try again; if it keeps happening, "
                                    "check the terminal running start.sh."}, status_code=500)
 
@@ -191,7 +294,7 @@ def live_quotes(symbols):
 @app.get("/api/status")
 def status():
     calendar_ready()
-    return {"provider": config.PROVIDER, "real_data": config.PROVIDER == "upstox",
+    return {"provider": config.PROVIDER, "real_data": config.PROVIDER == "upstox", "public_demo": config.PUBLIC_DEMO,
             "market_open": market.is_open(), "time": market.now().isoformat(),
             "holidays_known": market.calendar_status()["known"],
             "telegram": notify.status()["enabled"], "feed": feed_status()["state"]}
@@ -238,6 +341,8 @@ def check_symbol_exists(symbol: str) -> None:
 
 @app.get("/api/scoreboard")
 def scoreboard(top: int | None = Query(None, ge=1, le=500)):
+    if config.PUBLIC_DEMO:
+        return sample.view(top)
     return forward.board(load).view(top)
 
 
@@ -271,17 +376,22 @@ def scoreboard_reset():
 
 @app.get("/api/scoreboard/trades")
 def scoreboard_trades(preset: str | None = None):
+    if config.PUBLIC_DEMO:
+        return sample.trades(preset)
     return forward.board(load).trades(preset)
 
 
 @app.get("/api/scoreboard/daily")
 def scoreboard_daily():
+    if config.PUBLIC_DEMO:
+        return sample.daily()
     return forward.board(load).daily()
 
 
 @app.get("/api/scoreboard/daily.csv")
 def scoreboard_csv():
-    return Response(forward.board(load).daily_csv(), media_type="text/csv",
+    text = sample.daily_csv() if config.PUBLIC_DEMO else forward.board(load).daily_csv()
+    return Response(text, media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="tradelab-scoreboard-daily.csv"'})
 
 
@@ -317,6 +427,7 @@ def meta():
 
 @app.get("/api/candles")
 def candles(symbol: str, interval: str = "5m", days: int = Query(5, ge=2, le=750)):
+    public.check_days(days, interval)
     df = load(symbol, interval, days)
     extra = {"ema9": indicators.ema(df.close, 9), "ema21": indicators.ema(df.close, 21)}
     if interval != "1d":
@@ -345,6 +456,7 @@ def _round(v):
 def chart(r: ChartReq):
     """Candles plus the lines of the chosen strategy with the chosen settings."""
     rep: dict = {}
+    public.check_days(r.days, r.interval)
     df = load(r.symbol, r.interval, r.days, rep)
     drawn = strategies.lines(df, r.strategy, r.params, r.custom)
     return {"data_warnings": quality.words(rep), "candles": [{"ts": c.ts.isoformat(), "open": c.open, "high": c.high, "low": c.low,
@@ -371,16 +483,17 @@ def _check_interval(interval: str) -> None:
 
 
 @app.post("/api/finder")
-def start_finder(r: FinderReq):
+def start_finder(r: FinderReq, request: Request):
     """Starts a long run. Poll GET /api/jobs/{id} for progress; DELETE it to stop."""
     _check_interval(r.interval)
     if r.interval != "1d" and r.days > 750:
         raise ValueError("Use 750 days or fewer with intraday candles (up to 2500 with daily candles).")
+    public.check_days(r.days, r.interval)
     backtest.settings(r.settings)
     symbol = clean_symbol(r.symbol)
     df = load(symbol, r.interval, r.days)  # fails fast on a bad symbol or no data
     finder.windows(sorted(set(df.ts.dt.date)))  # fails fast on too few days
-    job = jobs.start("finder", lambda j: finder.find(df, r.interval, r.settings, symbol, j))
+    job = start_job(request, "finder", lambda j: finder.find(df, r.interval, r.settings, symbol, j))
     return {"job": job.id}
 
 
@@ -390,15 +503,17 @@ class AcrossReq(Spec):
 
 
 @app.post("/api/across")
-def start_across(r: AcrossReq):
+def start_across(r: AcrossReq, request: Request):
     _check_interval(r.interval)
+    public.check_days(r.days, r.interval)
     backtest.settings(r.settings)
     symbols = list(dict.fromkeys(clean_symbol(s) for s in r.symbols))
+    public.check_stocks(len(symbols))
     # check the strategy once, so a typo is one clear error instead of one per stock
     if r.strategy != "custom":
         strategies.resolve(r.strategy, r.params)
     strategies.check_filters(r.filters, r.interval == "1d")
-    job = jobs.start("across", lambda j: finder.across(load, symbols, r.interval, r.days, r.strategy, r.params,
+    job = start_job(request, "across", lambda j: finder.across(load, symbols, r.interval, r.days, r.strategy, r.params,
                                                        r.custom, r.settings, r.filters, j))
     return {"job": job.id}
 
@@ -414,17 +529,43 @@ class CompareReq(BaseModel):
 @app.post("/api/compare")
 def compare(r: CompareReq):
     _check_interval(r.interval)
+    public.check_days(r.days, r.interval)
     return finder.compare(load(r.symbol, r.interval, r.days), r.items, r.settings)
 
 
+def owner(request: Request) -> str | None:
+    """On the public demo a run belongs to the visitor who started it; at home every run is yours."""
+    return getattr(request.state, "visitor", "") if config.PUBLIC_DEMO else None
+
+
+def start_job(request: Request, kind: str, work) -> jobs.Job:
+    if not config.PUBLIC_DEMO:
+        return jobs.start(kind, work)
+    me = owner(request)
+    if jobs.running(me) >= public.MAX_JOBS_EACH:
+        raise BusyError("You already have a long run going. Wait for it to finish, or stop it, then try again.")
+    if jobs.running() >= public.MAX_JOBS:
+        raise BusyError("The public demo is busy with other visitors' runs. Try again in a minute.")
+    return jobs.start(kind, work, owner=me, seconds=public.JOB_SECONDS, internal=public.INTERNAL)
+
+
+class BusyError(Exception):
+    pass
+
+
+@app.exception_handler(BusyError)
+def busy_error(_: Request, e: BusyError):
+    return _busy(str(e), 30)
+
+
 @app.get("/api/jobs/{job_id}")
-def job_status(job_id: str):
-    return jobs.get(job_id).view()
+def job_status(job_id: str, request: Request):
+    return jobs.get(job_id, owner(request)).view()
 
 
 @app.delete("/api/jobs/{job_id}")
-def job_cancel(job_id: str):
-    job = jobs.get(job_id)
+def job_cancel(job_id: str, request: Request):
+    job = jobs.get(job_id, owner(request))
     job.cancel()
     return job.view()
 
@@ -436,6 +577,7 @@ def quotes(symbols: str):
 
 @app.post("/api/backtest")
 def run_backtest(r: BacktestReq):
+    public.check_days(r.days, r.interval)
     rep: dict = {}
     out = backtest.run(load(r.symbol, r.interval, r.days, rep), r.strategy, r.params, r.custom, r.settings, r.filters)
     return {**out, "data_warnings": quality.words(rep)}
@@ -443,11 +585,13 @@ def run_backtest(r: BacktestReq):
 
 @app.post("/api/optimize")
 def run_optimize(r: OptimizeReq):
+    public.check_days(r.days, r.interval)
     return backtest.optimize(load(r.symbol, r.interval, r.days), r.strategy, r.grid, r.settings, r.filters)
 
 
 @app.post("/api/scan")
 def scan(r: ScanReq):
+    public.check_stocks(len(r.symbols))
     backtest.settings(r.settings)  # bad settings are one error for the whole scan
     if r.interval not in market.INTERVALS:
         raise ValueError(f"interval must be one of {list(market.INTERVALS)}")
@@ -544,6 +688,7 @@ class ScreenReq(BaseModel):
 def screen(r: ScreenReq):
     """Which stocks match every condition on their last COMPLETED candle right now."""
     _check_interval(r.interval)
+    public.check_stocks(len(r.symbols))
     out = []
     for raw in r.symbols:
         try:
@@ -606,8 +751,9 @@ def data_check(symbol: str = "RELIANCE", interval: str = "5m", days: int = 5):
                                "csv": "CSV: candles you imported yourself. Not live.",
                                "upstox": "Upstox: real NSE prices."}.get(config.PROVIDER, config.PROVIDER))
     if real:
-        step("Token", bool(config.UPSTOX_TOKEN), "A token is set in .env (it is never shown)." if config.UPSTOX_TOKEN
-             else "No token in .env. Add UPSTOX_ANALYTICS_TOKEN (see README).")
+        where = {"app": "saved from Connect live data", "env": "set in .env"}.get(credentials.active()[2], "")
+        step("Token", bool(config.UPSTOX_TOKEN), f"A token is {where} (it is never shown)." if config.UPSTOX_TOKEN
+             else "No token yet. Open Help -> Connect live data and paste your Upstox Analytics Token.")
     calendar_ready()
     cal = market.calendar_status()
     step("Market holidays", cal["known"] if real else None, cal["words"])
@@ -663,6 +809,74 @@ def save(r: SavedReq):
 @app.delete("/api/strategies/{name:path}")
 def remove(name: str):
     db.delete_strategy(name)
+    return {"ok": True}
+
+
+# --- Connect live data (local app only; the public demo refuses all of this in guard()) --------------------
+_switch_lock = threading.Lock()
+
+
+def switch_data_source() -> None:
+    """Use whatever token is active now, without a restart: new provider, live feed restarted."""
+    with _switch_lock:
+        f = feed.current()
+        if f:
+            f.stop()
+            feed.set_current(None)
+        credentials.apply()
+        providers._cache.clear()
+        start_feed()
+
+
+class ConnectReq(BaseModel):
+    token: str = Field(max_length=5000)
+
+
+@app.get("/api/connection")
+def connection():
+    return credentials.describe()
+
+
+@app.post("/api/connection")
+def connect(r: ConnectReq):
+    token = r.token.strip()
+    problem = credentials.format_problem(token)
+    if problem:
+        return _refuse(problem, 400)
+    try:
+        price = providers.UpstoxProvider(token, tries=2).check_token()
+    except providers.DataError as e:
+        msg = str(e).replace(token, "***")
+        if msg == providers.TOKEN_HELP:
+            msg = ("Upstox did not accept this token. Check that you copied all of it with the copy icon, and that it "
+                   "is your newest Analytics Token (a new one replaces the old one). Nothing was saved.")
+        else:
+            msg += " Nothing was saved."
+        return _refuse(msg, 400 if "token" in msg.lower() else 502)
+    credentials.save(token)
+    switch_data_source()
+    return {**credentials.describe(), "message": f"Connected. Upstox answered with the Nifty 50 at {price:,.2f}. "
+            "TradeLab now uses real NSE prices. Your token is saved only on this computer, in a file only you can read."}
+
+
+@app.delete("/api/connection")
+def disconnect():
+    removed = credentials.delete()
+    switch_data_source()
+    d = credentials.describe()
+    if d["source"] == "env":
+        msg = ("Removed the token saved in TradeLab. TradeLab still uses the token in your .env file: delete "
+               "UPSTOX_ANALYTICS_TOKEN there and restart to stop using live data.")
+    elif removed:
+        msg = "Disconnected. The token was deleted from this computer. TradeLab is back on demo prices."
+    else:
+        msg = "There was no saved token. TradeLab is on demo prices."
+    return {**d, "message": msg}
+
+
+@app.get("/healthz", include_in_schema=False)
+def healthz():
+    """For a host's health check: cheap, and outside /api so it never counts against a visitor's limits."""
     return {"ok": True}
 
 

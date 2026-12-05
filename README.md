@@ -25,15 +25,25 @@
 </p>
 
 Also included: **practise trades** by hand (position-size calculator, daily loss limit, journal), **watch signals** for
-your rule on a watchlist (optional Telegram alerts), **compare** strategies side by side, and a **Learn** page that
-explains every trading word.
+your rule on a watchlist (optional Telegram alerts), **compare** strategies side by side, **add your strategy** from
+simple rules (no code: it is tested at once, kept in your browser, and you can suggest it to the project on GitHub),
+and a **Learn** page that explains every trading word.
 
 ## Quick start (from nothing)
 
-You need:
-- **Python 3.11 or newer**: check with `python3 --version` (macOS: `brew install python@3.12`)
-- **Node.js 22.12 or newer** (or 20.19+): check with `node --version` (from [nodejs.org](https://nodejs.org), or `brew install node`)
-- **Git**
+You need **Python 3.11 or newer** ([python.org](https://www.python.org/downloads/)) and **Node.js 22.12 or newer**
+(or 20.19+, from [nodejs.org](https://nodejs.org)). Node is only needed the first time, to build the screens.
+
+### On a Mac: double-click
+
+1. Download TradeLab (on GitHub: **Code → Download ZIP**, then open the ZIP) or clone it with Git.
+2. In the TradeLab folder, double-click **`start.command`**. The first time, macOS may refuse to open it: right-click
+   it, choose **Open**, then **Open** again.
+3. A Terminal window checks what your Mac needs and says in plain words what is missing and where to get it. Then it
+   starts TradeLab and opens **http://127.0.0.1:8000** in your browser. The first start takes a few minutes.
+4. Keep that window open while you use TradeLab. To stop it, close the window.
+
+### In a terminal (Mac or Linux)
 
 ```bash
 git clone https://github.com/Silence91169/TradeLab.git
@@ -43,25 +53,32 @@ bash start.sh
 
 Open **http://127.0.0.1:8000**. The first run takes a few minutes: `start.sh` creates a Python environment in `.venv`,
 installs the packages, builds the dashboard and makes your own `.env` settings file from `.env.example`.
-Stop with **Ctrl+C**; run `bash start.sh` again to restart.
+Stop with **Ctrl+C**; run `bash start.sh` again to restart. (`bash start.command --check` only checks what is missing.)
 
 TradeLab starts in **demo mode**: made-up prices, clearly labelled on every screen, so you can try everything without
 an account.
 
-### Connect real NSE data (optional, free with an Upstox account)
+### Connect live data (optional, free with an Upstox account)
 
-1. In **Upstox Developer Apps → Analytics**, press **Generate Token**. This Analytics Token is **read-only** (it cannot
-   place orders) and is valid for **1 year**. Each account has one; generating a new one replaces the old one.
-2. Open `.env` in a text editor and set:
-   ```
-   DATA_PROVIDER=upstox
-   UPSTOX_ANALYTICS_TOKEN=<your token>
-   ```
-3. Restart (`Ctrl+C`, then `bash start.sh`). The yellow DEMO banner disappears.
-4. Open **Help → Data**. During market hours (9:15 to 15:30 IST) the *Live price feed* should say **Live**. Press
-   **Check my data** and follow [DATA_CHECK.md](DATA_CHECK.md) once to compare prices with your broker.
+1. Open [Upstox Developer Apps → Analytics](https://account.upstox.com/developer/apps#analytics), press
+   **Generate Token**, then **Confirm**, and copy the token with the copy icon. This Analytics Token is free and
+   **read-only** (it cannot place orders), and is valid for **1 year**. You can have one at a time: a new one replaces
+   the old one ([Upstox docs](https://upstox.com/developer/api-documentation/analytics-token)).
+2. In TradeLab, open **Help → Connect live data** (or press *Connect live data* in the yellow DEMO banner).
+3. Paste the token and press **Connect**. TradeLab asks Upstox for one price to check the token, then switches to
+   real NSE prices straight away, with no restart. If something is wrong, it says what in plain words and saves nothing.
+4. During market hours (9:15 to 15:30 IST), **Help → Data** should say **Live**. Press **Check my data** and follow
+   [DATA_CHECK.md](DATA_CHECK.md) once to compare prices with your broker.
 
-Never share or commit your token. `.env` is ignored by git.
+**Where the token goes.** It is kept in `.tradelab/upstox_token`, a git-ignored file only your user can read (mode 600).
+It is never shown again, never logged, never put in an error message or a web address, and is sent only to Upstox.
+TradeLab accepts a token only from this computer and only from its own page: other websites are blocked (Host,
+Origin and Sec-Fetch-Site checks). **Disconnect** on the same screen deletes the file and goes back to demo prices.
+
+**Already using `.env`?** `DATA_PROVIDER=upstox` and `UPSTOX_ANALYTICS_TOKEN=...` in `.env` keep working (restart after
+editing). A token connected in the app wins over `.env`; disconnecting goes back to the `.env` token.
+
+Never share or commit your token.
 
 **Telegram alerts (optional, off by default):** create a bot with @BotFather and send it one message. Then set
 `TELEGRAM_ALERTS=on`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` and restart. To check it, go to
@@ -86,6 +103,19 @@ Never share or commit your token. `.env` is ignored by git.
 - **Clear data labels.** Demo and file data are never shown as live. A price is only called live when it came from
   the live feed, during market hours, less than a minute ago. Price data is checked for gaps, bad candles and
   split-like jumps.
+
+### Public demo website
+To host a demo for others, run with `PUBLIC_DEMO=1`. [DEPLOY.md](DEPLOY.md) has a `Dockerfile` and the steps for
+Render. The public demo:
+
+- shows **demo prices only** and never reads, stores or accepts a token (the server refuses any request that carries
+  one). Instead of *Connect live data* it has a **Get live data** page on running TradeLab on your own computer;
+- **saves nothing shared**: practise trades, saved setups, limits, CSV import, alerts and starting or resetting the
+  scoreboard are refused by the server and say *Available when you run it yourself*. Reading, backtesting, comparing
+  and the Finder work, and *Add your strategy* keeps strategies in the visitor's own browser;
+- shows a **sample scoreboard** made in advance on made-up prices, labelled as a sample;
+- limits days, stocks, request size and rate, and long runs at once. A visitor cannot see or stop another visitor's
+  run. It has no API docs, shows no internal errors and sends security headers.
 
 ### Limits
 - The live WebSocket feed follows the official Upstox V3 documentation and is tested with messages made from the
@@ -138,6 +168,8 @@ give the same trades on the same candles.
 ```
 TradeLab/
 ├── start.sh                 one command to set up and run
+├── start.command            the same for a Mac: double-click it
+├── Dockerfile               the public demo website (see DEPLOY.md)
 ├── .env.example             settings template (copied to .env, which git ignores)
 ├── backend/
 │   ├── app/
@@ -156,7 +188,11 @@ TradeLab/
 │   │   ├── quality.py       price data checks
 │   │   ├── market.py        trading hours and holidays
 │   │   ├── notify.py        Telegram alerts
+│   │   ├── credentials.py   the token from "Connect live data" (private file)
+│   │   ├── public.py        public demo rules: no saving, limits, security headers
+│   │   ├── sample.py        the public demo's sample scoreboard
 │   │   └── jobs.py, db.py, config.py
+│   ├── tools/               makes the sample scoreboard
 │   ├── tests/               backend tests
 │   └── tests_e2e/           browser tests (Playwright)
 ├── frontend/src/            React dashboard
@@ -172,7 +208,7 @@ PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright .venv/bin/python -m playwright inst
 cd backend && ../.venv/bin/python -m pytest tests tests_e2e
 ```
 
-**1,291 tests:** 1,211 backend tests and 80 browser tests (the browser tests run at laptop and phone widths). The backend
+**1,380 tests:** 1,284 backend tests and 96 browser tests (the browser tests run at laptop and phone widths). The backend
 tests include hand-calculated trades and charges, no-look-ahead checks for every strategy, and a whole replayed
 market day through a fake live feed with disconnects. They use demo data and fake servers only, never a real token.
 A GitHub Actions workflow (`.github/workflows/tests.yml`) runs the same tests on every push, with no secrets.

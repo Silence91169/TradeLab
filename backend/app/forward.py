@@ -23,7 +23,7 @@ from datetime import datetime, time, timedelta
 import numpy as np
 import pandas as pd
 
-from . import backtest, db, library, market, signals, strategies
+from . import backtest, config, db, library, market, signals, strategies
 from .charges import charges
 
 log = logging.getLogger("tradelab")
@@ -213,7 +213,8 @@ class Scoreboard:
                 if active and key not in wanted:
                     con.execute("UPDATE fw_runners SET active=0 WHERE preset=? AND symbol=?", key)
         db.set_value("fw_settings", {"interval": interval, "settings": s, "symbols": symbols, "presets": chosen,
-                                     "started": old.get("started") or now})
+                                     "started": old.get("started") or now,
+                                     "provider": old.get("provider") or config.PROVIDER})
         return self.view()
 
     def reset(self) -> None:
@@ -258,6 +259,15 @@ class Scoreboard:
 
     def _step(self, cfg) -> dict:
         now = self.clock()
+        started_on = cfg.get("provider") or config.PROVIDER
+        if started_on != config.PROVIDER:
+            # never mix made-up and real prices in one result
+            words = {"demo": "made-up demo prices", "upstox": "real Upstox prices", "csv": "imported CSV candles"}
+            self.errors = {"All stocks": f"Paused: this scoreboard was started on {words.get(started_on, started_on)}, "
+                                         f"but TradeLab now uses {words.get(config.PROVIDER, config.PROVIDER)}. "
+                                         "Reset it to start again on the new prices."}
+            return {"processed": 0}
+        self.errors.pop("All stocks", None)
         interval, s = cfg["interval"], cfg["settings"]
         with connect() as con:
             runners = [dict(r) for r in con.execute("SELECT * FROM fw_runners WHERE active=1")]

@@ -18,7 +18,9 @@ _sent: set[str] = set()  # each alert once per server run
 
 
 def settings() -> dict:
-    return {"on": os.environ.get("TELEGRAM_ALERTS", "off").strip().lower() in ("on", "1", "true", "yes"),
+    from . import config   # the public demo never sends alerts: they would go to the owner's chat
+    return {"on": not config.PUBLIC_DEMO and
+            os.environ.get("TELEGRAM_ALERTS", "off").strip().lower() in ("on", "1", "true", "yes"),
             "token": os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
             "chat": os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
             "base": os.environ.get("TELEGRAM_API", "https://api.telegram.org").rstrip("/")}
