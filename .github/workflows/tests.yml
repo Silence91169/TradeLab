@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -17,13 +21,17 @@ jobs:
       TELEGRAM_ALERTS: "off"
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.venv/ms-playwright
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
-      - uses: actions/setup-node@v4
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "24.24.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Python packages
@@ -36,6 +44,10 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Audit dependencies
+        run: |
+          .venv/bin/python -m pip_audit -r backend/requirements.txt
+          npm --prefix frontend audit --omit=dev --audit-level=high
       - name: Backend and browser tests
         working-directory: backend
         run: ../.venv/bin/python -m pytest tests tests_e2e -q

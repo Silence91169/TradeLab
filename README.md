@@ -1,5 +1,7 @@
 # TradeLab
 
+[![Tests](https://github.com/Silence91169/TradeLab/actions/workflows/tests.yml/badge.svg)](https://github.com/Silence91169/TradeLab/actions/workflows/tests.yml)
+
 **Test trading rules on Indian (NSE) stocks with pretend money, and see honestly whether they work.**
 
 ![TradeLab home dashboard: market state, watchlist prices, live signals and the live scoreboard](docs/screenshots/home.png)
@@ -204,7 +206,7 @@ TradeLab/
 ```bash
 .venv/bin/pip install -r backend/requirements-dev.txt
 PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright .venv/bin/python -m playwright install chromium
-(cd frontend && npm install && npm run build)
+(cd frontend && npm ci && npm run build)
 cd backend && ../.venv/bin/python -m pytest tests tests_e2e
 ```
 
@@ -212,6 +214,7 @@ cd backend && ../.venv/bin/python -m pytest tests tests_e2e
 tests include hand-calculated trades and charges, no-look-ahead checks for every strategy, and a whole replayed
 market day through a fake live feed with disconnects. They use demo data and fake servers only, never a real token.
 A GitHub Actions workflow (`.github/workflows/tests.yml`) runs the same tests on every push, with no secrets.
+It also audits the pinned Python runtime dependencies and the production npm dependency graph before running tests.
 
 ## Contributing
 
