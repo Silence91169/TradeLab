@@ -20,6 +20,16 @@
 
 # Screenshots taken while working may show real prices. README images live in docs/screenshots (demo data only).
 screenshots/
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/backtest.png
+!/docs/screenshots/home.png
+!/docs/screenshots/live-scoreboard.png
+!/docs/screenshots/phone-home.png
+!/docs/screenshots/price-chart.png
+!/docs/screenshots/stock-picker.png
+!/docs/screenshots/strategy-finder.png
+!/docs/screenshots/strategy-library.png
 
 # Build output, tools and caches
 .venv/
